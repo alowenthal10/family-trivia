@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Family trivia night</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#0e4a57,#082f38);--deep:light-dark(#0a3540,#051f26);--sand:#f6d98f;--coral:#ff6b4a;--ink:#fffaf0;--card:light-dark(#fffaf0,#13343c);--cardink:light-dark(#14262b,#fffaf0);--muted:light-dark(#5b6d71,#a9c3c7);--ok:#2fbf71;--line:light-dark(#e6dcc6,#24505a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+h1,h2,h3{font-family:"Baloo 2",Nunito,sans-serif;line-height:1.05;margin:0}
+button,input,textarea{font:inherit;font-size:16px}
+button{min-height:44px;border:0;border-radius:14px;padding:10px 18px;font-weight:800;cursor:pointer;background:var(--sand);color:#14262b}
+button.go{background:var(--coral);color:#fff}
+button.ghost{background:transparent;color:inherit;border:2px solid currentColor;opacity:.85}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--sand);outline-offset:2px}
+input,textarea{width:100%;min-height:44px;border-radius:12px;border:2px solid var(--line);padding:10px 12px;background:var(--card);color:var(--cardink)}
+textarea{min-height:170px;font-family:ui-monospace,Menlo,monospace;font-size:14px}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:12px clamp(16px,3vw,32px);background:var(--deep)}
+header h1{font-size:24px;color:var(--sand)}
+.pill{font-size:14px;padding:4px 12px;border-radius:99px;background:rgba(255,255,255,.12)}
+main{max-width:1240px;margin:0 auto;padding:clamp(16px,3vw,32px)}
+.card{background:var(--card);color:var(--cardink);border-radius:22px;padding:clamp(18px,3vw,32px)}
+.muted{color:var(--muted);font-size:15px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.grid{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.grid.two{grid-template-columns:minmax(0,1fr) 300px}}
+.hero{display:grid;gap:24px;place-items:center;text-align:center;min-height:70vh;align-content:center}
+.hero h2{font-size:clamp(40px,7vw,72px);color:var(--sand)}
+.hero svg{width:min(320px,70vw);height:auto}
+.choose{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));width:min(560px,100%)}
+.choose button{min-height:88px;font-size:20px;border-radius:20px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 8px 6px 14px;border-radius:99px;background:var(--sand);color:#14262b;font-weight:800}
+.chip button{min-height:32px;padding:0 10px;background:transparent}
+.qnum{font-weight:800;color:var(--coral);font-size:15px}
+.qtext{font-size:clamp(28px,4.4vw,48px);margin:8px 0 18px}
+.tag{display:inline-block;background:var(--coral);color:#fff;border-radius:8px;padding:2px 10px;font-size:14px;font-weight:800;margin-left:8px;vertical-align:middle}
+.answer{font-family:"Baloo 2",sans-serif;font-size:clamp(30px,5vw,54px);color:var(--ok);line-height:1.1}
+.plist{display:grid;gap:8px;margin-top:14px}
+.prow{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:8px;flex-wrap:wrap}
+.prow b{font-size:18px}
+.prow .a{flex:1 1 200px}
+.mark{min-width:110px}
+.mark.on{background:var(--ok);color:#fff}
+.score{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-weight:800}
+.score span:last-child{font-family:"Baloo 2",sans-serif;font-size:22px;color:var(--coral)}
+.rank{list-style:none;padding:0;margin:12px 0;display:grid;gap:8px}
+.rank li{display:flex;align-items:center;gap:12px;background:var(--sand);color:#14262b;border-radius:14px;padding:0 14px;min-height:56px;font-weight:800;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;position:relative}
+.rank li span{flex:1}
+.rank li i{width:18px;height:14px;flex:none;background:linear-gradient(#14262b 0 0) 0 0/100% 2px no-repeat,linear-gradient(#14262b 0 0) 0 6px/100% 2px no-repeat,linear-gradient(#14262b 0 0) 0 12px/100% 2px no-repeat;opacity:.55}
+.rank li.dragging{z-index:2;cursor:grabbing;box-shadow:0 10px 24px rgba(0,0,0,.35);background:#fff}
+.rank li:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+@media(prefers-reduced-motion:no-preference){.rank li:not(.dragging){transition:transform .15s}}
+.cookie{font-size:28px;font-family:"Baloo 2";color:var(--ok)}
+.note{font-size:14px;background:rgba(246,217,143,.18);border-left:4px solid var(--sand);padding:8px 12px;border-radius:8px;margin-top:12px}
+.card .note{background:light-dark(#fff3cf,#1d4650)}
+.big{font-size:20px;padding:14px 26px}
+@media(prefers-reduced-motion:no-preference){.pop{animation:pop .35s ease-out}@keyframes pop{from{transform:scale(.92);opacity:0}}}
+.join{text-align:center}.join .code{font-family:"Baloo 2",sans-serif;font-size:56px;letter-spacing:.12em;color:var(--coral);line-height:1}
+.qr{display:grid;place-items:center;margin:10px auto;background:#fff;padding:10px;border-radius:12px;width:max-content}.qr img,.qr canvas{display:block}
+</style>
+</head>
+<body>
+<header><h1>Family trivia night</h1><div class="row"><span class="pill" id="status">Connecting…</span></div></header>
+<main id="app"><p>Loading the game…</p></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
