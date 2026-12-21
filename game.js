@@ -51,11 +51,37 @@ function answerText(q){
   if(!q.answers.length)return '(no answer in the sheet)';
   return q.answers[0]+(q.answers.length>1?` (also accepted: ${q.answers.slice(1).join(', ')})`:'');
 }
+// Close-enough matching: typos and sound-alike spellings count ("joogel" = "Jujel").
+function lev(a,b){
+  if(a===b)return 0;let prev=Array.from({length:b.length+1},(_,j)=>j);
+  for(let i=1;i<=a.length;i++){const cur=[i];for(let j=1;j<=b.length;j++)cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=cur}
+  return prev[b.length];
+}
+function sound(s){
+  return norm(s).replace(/[0-9]/g,'').replace(/ph/g,'f').replace(/ck/g,'k').replace(/q/g,'k').replace(/x/g,'ks').replace(/z/g,'s')
+    .replace(/g(?=[eiy])/g,'j').replace(/c(?=[eiy])/g,'s').replace(/c/g,'k').replace(/dg/g,'j')
+    .replace(/oo|ou|ew|ue/g,'u').replace(/ee|ea|ie|ey/g,'i').replace(/(?!^)y/g,'i')
+    .replace(/([a-z])\1+/g,'$1').replace(/([^aeiou])h/g,'$1');
+}
+function close(a,b){
+  const x=norm(a),y=norm(b);
+  if(!x||!y)return false;
+  if(x===y)return true;
+  if(/\d/.test(y))return x.replace(/\D/g,'')===y.replace(/\D/g,'')&&x.replace(/\d/g,'').length<=1;
+  const tol=n=>n<=3?0:n<=5?1:n<=9?2:3;
+  if(lev(x,y)<=tol(y.length))return true;
+  const sx=sound(x),sy=sound(y);
+  return sx===sy||lev(sx,sy)<=tol(sy.length);
+}
 function autoPoints(q,a){
   if(a==null)return 0;
-  if(q.parts)return Array.isArray(a)?q.parts.reduce((s,_,k)=>s+(q.answers[k]!=null&&norm(a[k])===norm(q.answers[k])?1:0),0):0;
-  return q.answers.some(x=>norm(x)===norm(a))?1:0;
+  if(q.parts)return Array.isArray(a)?q.parts.reduce((s,_,k)=>s+(q.answers[k]!=null&&close(a[k],q.answers[k])?1:0),0):0;
+  if(q.choices.length)return q.answers.some(x=>norm(x)===norm(a))?1:0;
+  return q.answers.some(x=>close(a,x))?1:0;
 }
+const exact=(q,a)=>a!=null&&(q.parts?Array.isArray(a)&&q.parts.every((_,k)=>norm(a[k])===norm(q.answers[k])):q.answers.some(x=>norm(x)===norm(a)));
+// Points: 100 for a right answer, plus up to 50 for speed (full bonus at the start, none at the buzzer).
+const BASE=100,BONUS=50;
 const maxPts=q=>q.parts?q.parts.length:1;
 
 // Read the sheet directly (it must be shared as "Anyone with the link can view").
@@ -77,11 +103,12 @@ async function loadSheet(){
 }
 
 // ---------- live connection (Firebase Realtime Database) ----------
-const T={ok:false,connected:false,ref:null,me:null,
+const T={ok:false,connected:false,offset:0,ref:null,me:null,
   init(){
     try{if(!window.firebase||!window.FIREBASE_CONFIG||!FIREBASE_CONFIG.databaseURL)return false;
       firebase.initializeApp(FIREBASE_CONFIG);this.db=firebase.database();this.ok=true;
-      this.db.ref('.info/connected').on('value',s=>{this.connected=!!s.val();setStatus()});return true}catch(e){console.warn(e);return false}},
+      this.db.ref('.info/connected').on('value',s=>{this.connected=!!s.val();setStatus()});
+      this.db.ref('.info/serverTimeOffset').on('value',s=>{this.offset=+s.val()||0});return true}catch(e){console.warn(e);return false}},
   host(code,onPlayers){if(!this.ok)return;this.ref?.off();this.ref=this.db.ref('games/'+code);this.ref.child('players').on('value',s=>onPlayers(s.val()||{}))},
   publish(st){if(this.ok&&this.ref)this.ref.child('state').set(JSON.parse(JSON.stringify(st))).catch(e=>console.warn(e))},
   join(code,onState){if(!this.ok)return;this.ref?.off();this.ref=this.db.ref('games/'+code);this.me=this.ref.child('players/'+PID);this.me.onDisconnect().remove();this.ref.child('state').on('value',s=>onState(s.val()))},
@@ -94,6 +121,8 @@ const cleanName=n=>String(n||'').replace(/[.#$\[\]\/]/g,'').trim().slice(0,30);
 const newCode=()=>Array.from({length:4},()=>'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.random()*23|0]).join('');
 const urlCode=(new URLSearchParams(location.search).get('code')||'').toUpperCase().replace(/[^A-Z]/g,'').slice(0,4);
 let PL={};
+const now=()=>Date.now()+T.offset;
+const timeLeft=dl=>dl?Math.max(0,dl-now()):Infinity;
 function joinURL(){return location.origin+location.pathname+'?code='+H.code}
 function hostConnect(){
   if(!H.code){H.code=newCode();save()}
@@ -102,7 +131,7 @@ function hostConnect(){
 }
 
 let role=null,lastState='';
-let H={code:'',players:[],qs:[],i:0,phase:'setup',rid:'',items:[],marks:{},agreed:null,scores:{},sheet:{state:'idle'},paste:''};
+let H={code:'',timer:60,deadline:0,players:[],qs:[],i:0,phase:'setup',rid:'',items:[],marks:{},agreed:null,scores:{},sheet:{state:'idle'},paste:''};
 let P={code:urlCode,name:'',rid:'',ans:null,order:[],draft:{},state:null};
 
 function save(){try{if(role)localStorage.setItem('fam-trivia-role',role);if(P.code)localStorage.setItem('fam-trivia-code',P.code);if(role==='host')localStorage.setItem('fam-trivia-host2',JSON.stringify(H));if(P.name)localStorage.setItem('fam-trivia-name',P.name)}catch(e){}}
@@ -140,9 +169,23 @@ function render(){
 // ---------- host ----------
 function curAnswers(){
   const m={};
-  for(const s of Object.values(PL)){if(s&&s.role==='player'&&s.name&&s.rid===H.rid&&s.ans!=null)m[String(s.name).slice(0,40)]=s.ans}
+  for(const s of Object.values(PL)){if(s&&s.role==='player'&&s.name&&s.rid===H.rid&&s.ans!=null&&(!H.deadline||!(s.t>H.deadline+2000)))m[String(s.name).slice(0,40)]=s.ans}
   return m;
 }
+function answerTimes(){
+  const m={};
+  for(const s of Object.values(PL))if(s&&s.name&&s.rid===H.rid&&s.ans!=null&&s.t)m[String(s.name).slice(0,40)]=s.t;
+  return m;
+}
+function ptsFor(n,q){
+  q=q||H.qs[H.i];if(!q)return 0;
+  if(q.type==='consensus')return H.agreed?BASE:0;
+  const m=H.marks[n]|0;if(!m)return 0;
+  const t=answerTimes()[n],dur=(H.timer|0)*1000;
+  const bonus=dur&&t?Math.round(BONUS*Math.min(1,Math.max(0,(H.deadline-t)/dur))):0;
+  return Math.round(m/maxPts(q)*(BASE+bonus));
+}
+function allPts(){const o={};for(const n of H.players)o[n]=ptsFor(n);return o}
 function syncPlayers(){
   let ch=false;
   for(const s of Object.values(PL)){if(s&&s.role==='player'&&s.name){const n=String(s.name).trim().slice(0,40);if(n&&!H.players.includes(n)){H.players.push(n);ch=true}}}
@@ -152,10 +195,10 @@ function syncPlayers(){
 function pub(){
   if(role!=='host')return;
   const q=H.qs[H.i],rv=H.phase==='reveal',live=q&&H.phase!=='setup'&&H.phase!=='end';
-  T.publish({code:H.code,phase:H.phase,i:H.i,n:H.qs.length,rid:H.rid,q:live?{text:q.text,type:q.type,parts:q.parts,choices:q.type==='qa'?q.choices:[]}:null,items:H.items,answer:rv?answerText(q):'',max:live?maxPts(q):1,marks:rv?H.marks:{},agreed:rv?H.agreed:null,scores:H.scores});
+  T.publish({code:H.code,phase:H.phase,i:H.i,n:H.qs.length,rid:H.rid,q:live?{text:q.text,type:q.type,parts:q.parts,choices:q.type==='qa'?q.choices:[]}:null,items:H.items,answer:rv?answerText(q):'',max:live?maxPts(q):1,marks:rv?H.marks:{},pts:rv?allPts():{},deadline:H.phase==='question'?H.deadline:0,timer:H.timer|0,agreed:rv?H.agreed:null,scores:H.scores});
 }
 function startQ(i){
-  H.i=i;H.rid=rid();H.marks={};H.agreed=null;
+  H.i=i;H.rid=rid();H.marks={};H.agreed=null;H.deadline=(H.timer|0)>0?now()+(H.timer|0)*1000:0;
   const q=H.qs[i];
   H.items=q?.type==='consensus'?(q.choices.length?[...q.choices]:[...H.players]):[];
   H.phase=i>=H.qs.length?'end':'question';
@@ -163,8 +206,7 @@ function startQ(i){
 }
 function award(){
   const q=H.qs[H.i];
-  if(q.type==='consensus'){if(H.agreed)for(const n of H.players)H.scores[n]=(H.scores[n]||0)+1}
-  else for(const n in H.marks)H.scores[n]=(H.scores[n]||0)+(H.marks[n]|0);
+  for(const n of H.players)H.scores[n]=(H.scores[n]||0)+ptsFor(n,q);
 }
 function joinBox(small){
   if(!T.ok)return `<section class="card"><h3>One-screen mode</h3><p class="muted">Phones can’t connect because the game’s connection isn’t set up. Add players by name and tap who got it right.</p></section>`;
@@ -195,6 +237,9 @@ function renderHost(){
         <details><summary class="muted">Paste rows instead</summary><p class="muted">Copy rows from the sheet (Question, Type, Acceptable Answer(s), Choices) and paste them here.</p><textarea id="paste" spellcheck="false">${esc(H.paste)}</textarea><button type="button" id="bPaste" style="margin-top:8px">Use pasted rows</button></details></section>
       </div>
       <aside class="grid">${joinBox()}<section class="card"><h2>Ready?</h2><p class="muted">${H.players.length} player${H.players.length==1?'':'s'}, ${qs.length} questions.</p>
+        <label for="timer" style="display:block;font-weight:800;margin-bottom:6px">Seconds per question</label>
+        <div class="row" style="margin-bottom:14px"><input id="timer" type="number" min="0" max="600" step="5" inputmode="numeric" value="${H.timer|0}" style="width:110px">${[30,60,90].map(v=>`<button type="button" class="ghost" data-t="${v}">${v}</button>`).join('')}</div>
+        <p class="muted" style="margin-top:-6px">0 turns the timer off. Answers lock when time runs out. Right answers earn ${BASE} points plus up to ${BONUS} more for speed.</p>
         <button class="go big" id="bStart" ${qs.length&&!busy?'':'disabled'}>Start the game</button>
         ${Object.values(H.scores).some(Boolean)?'<p><button class="ghost" id="bZero" type="button">Reset scores</button></p>':''}${hostNote}</section></aside></div>`;
     app.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const n=H.players.splice(+b.dataset.del,1)[0];delete H.scores[n];save();pub();renderHost()});
@@ -202,6 +247,8 @@ function renderHost(){
     $('#bLoad').onclick=loadSheet;
     $('#paste').oninput=e=>{H.paste=e.target.value;save()};
     $('#bPaste').onclick=()=>{const q=toQs(table(H.paste));if(q.length){H.qs=q;H.sheet={state:'idle'};save();renderHost()}};
+    $('#timer').oninput=e=>{H.timer=Math.max(0,Math.min(600,parseInt(e.target.value,10)||0));save()};
+    app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{H.timer=+b.dataset.t;$('#timer').value=H.timer;save()});
     $('#bStart').onclick=()=>{for(const n of H.players)H.scores[n]=H.scores[n]||0;startQ(0)};
     drawQR();const bc=$('#bCode');if(bc)bc.onclick=()=>{T.ref?.remove().catch(()=>{});H.code=newCode();save();hostConnect();renderHost()};
     const z=$('#bZero');if(z)z.onclick=()=>{for(const n in H.scores)H.scores[n]=0;save();pub();renderHost()};
@@ -223,6 +270,7 @@ function renderHost(){
   else if(q.choices.length)extra=`<p class="muted">Pick one:</p>${chips(q.choices)}`;
   app.innerHTML=`<div class="grid two pop"><div class="grid">
     <section class="card"><div class="qnum">Question ${H.i+1} of ${H.qs.length}${cons?'<span class="tag">Consensus: everyone must agree</span>':''}</div>
+      ${!rv&&H.deadline?`<div class="row clockrow"><div class="clock" id="clock"></div><button class="ghost" id="bMore" type="button">+15 seconds</button></div>`:''}
       <h2 class="qtext">${esc(q.text)}</h2>${extra}
       ${rv&&!cons?`<p class="muted">Answer</p><div class="answer">${esc(answerText(q))}</div>`:''}
       <div id="live"></div>
@@ -236,6 +284,7 @@ function renderHost(){
     if(cons){const v=Object.values(ans).map(a=>JSON.stringify(a));H.agreed=v.length>=2&&v.every(x=>x===v[0])}
     else for(const n of H.players)H.marks[n]=autoPoints(q,ans[n]);
     H.phase='reveal';save();pub();renderHost()};
+  const bm=$('#bMore');if(bm)bm.onclick=()=>{H.deadline=Math.max(H.deadline,now())+15000;save();pub();renderHost()};
   $('#bSkip').onclick=()=>startQ(H.i+1);
   $('#bSetup').onclick=()=>{H.phase='setup';save();pub();loadSheet()};
   renderLive();
@@ -247,10 +296,12 @@ function renderLive(){
   const fmt=a=>Array.isArray(a)?a.map((x,k)=>`${q.parts?esc(q.parts[k])+': ':(k+1)+'. '}${esc(x)}`).join(' · '):esc(a);
   let h='';
   if(cons&&rv)h+=`<div class="row" style="margin-top:14px"><span class="cookie">${H.agreed?'Everyone agrees! Cookies all round.':'No agreement this time.'}</span><button class="mark ${H.agreed?'on':''}" id="bAgree">${H.agreed?'Agreed ✓':'Count as agreed'}</button></div>`;
-  h+=`<div class="plist">${H.players.map(n=>{const has=n in ans,m=H.marks[n]|0;
-    const btn=mx>1?`${m} of ${mx} right`:(m?'Right ✓':'Mark right');
+  if(!rv&&H.players.length&&H.players.every(n=>n in ans))h+=`<p class="cookie">Everyone’s locked in!</p>`;
+  if(!rv&&H.deadline&&!timeLeft(H.deadline))h+=`<p class="cookie">Time’s up! Answers are locked.</p>`;
+  h+=`<div class="plist">${H.players.map(n=>{const has=n in ans,m=H.marks[n]|0,pt=rv?ptsFor(n):0;
+    const btn=(mx>1?`${m} of ${mx} right`:(m?'Right ✓':'Mark right'))+(rv&&!cons&&m?` +${pt}`:'')+(rv&&m&&!cons&&!exact(q,ans[n])&&has?' ≈':'');
     return `<div class="prow"><b>${esc(n)}</b><span class="a">${rv?(has?fmt(ans[n]):'<span class="muted">no answer on phone</span>'):(has?'✓ locked in':'<span class="muted">thinking…</span>')}</span>${rv&&!cons?`<button class="mark ${m?'on':''}" data-m="${esc(n)}" aria-label="Points for ${esc(n)}, tap to change">${btn}</button>`:''}</div>`}).join('')||'<p class="muted">Add players in Setup.</p>'}</div>`;
-  if(rv&&!cons&&mx>1)h+='<p class="muted">Tap a score to change it.</p>';
+  if(rv&&!cons)h+=`<p class="muted">Tap to change who’s right.${Object.keys(ans).some(n=>H.marks[n]&&!exact(q,ans[n]))?' ≈ means close enough, not an exact match.':''}</p>`;
   el.innerHTML=h;
   el.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const n=b.dataset.m;H.marks[n]=((H.marks[n]|0)+1)%(mx+1);save();pub();renderLive()});
   const ag=$('#bAgree');if(ag)ag.onclick=()=>{H.agreed=!H.agreed;save();pub();renderLive()};
@@ -277,12 +328,12 @@ function bindRank(app){
   });
 }
 function playerJoin(){P.state=null;lastState='';T.join(P.code,s=>onState(s));sendPres()}
-function sendPres(){if(role==='player'&&P.name&&P.code)T.setMe({role:'player',name:P.name,rid:P.rid||'',ans:P.ans??null})}
+function sendPres(){if(role==='player'&&P.name&&P.code)T.setMe({role:'player',name:P.name,rid:P.rid||'',ans:P.ans??null,t:P.t||0})}
 function onState(s){
   if(!s||typeof s!=='object')return;
   const str=JSON.stringify(s);if(str===lastState){setStatus();return}lastState=str;
   const items=Array.isArray(s.items)?s.items.map(String):[];
-  if(s.rid!==P.rid){P.rid=s.rid;P.ans=null;P.draft={};P.order=items;sendPres()}
+  if(s.rid!==P.rid){P.rid=s.rid;P.ans=null;P.t=0;P.draft={};P.order=items;sendPres()}
   else if(JSON.stringify([...P.order].sort())!==JSON.stringify([...items].sort()))P.order=items;
   P.state=s;if(!drag)renderPlayer();
 }
@@ -301,12 +352,15 @@ function renderPlayer(){
   else if(s.phase==='end')body=`<section class="hero pop"><h2>Final scores</h2><div class="card" style="width:min(420px,100%);text-align:left">${scoresHTML(s.scores,P.name)}</div></section>`;
   else{
     const q=s.q||{},cons=q.type==='consensus',rv=s.phase==='reveal',parts=Array.isArray(q.parts)?q.parts.map(String):null,ch=Array.isArray(q.choices)?q.choices.map(String):[];
-    let inner='';
+    let inner='';const over=!rv&&s.deadline&&!timeLeft(s.deadline);
     if(rv){
-      const m=s.marks?.[P.name]|0,mx=s.max|0||1;
-      inner=cons?`<p class="cookie">${s.agreed?'Everyone agreed! Cookie time.':'No agreement this time.'}</p>`
-        :`<p class="muted">Answer</p><div class="answer">${esc(s.answer)}</div><p style="font-weight:800;font-size:20px">${m?(mx>1?`${m} of ${mx} right! +${m}`:'You got it! +1'):'Not this time.'}</p>`;
+      const m=s.marks?.[P.name]|0,mx=s.max|0||1,pt=s.pts?.[P.name]|0;
+      inner=cons?`<p class="cookie">${s.agreed?`Everyone agreed! Cookie time. +${pt}`:'No agreement this time.'}</p>`
+        :`<p class="muted">Answer</p><div class="answer">${esc(s.answer)}</div><p style="font-weight:800;font-size:20px">${m?(mx>1?`${m} of ${mx} right! +${pt}`:`You got it! +${pt}`):'Not this time.'}</p>`;
       inner+=`<h3 style="margin-top:16px">Scores</h3>${scoresHTML(s.scores,P.name)}`;
+    }else if(over){
+      const shown=Array.isArray(P.ans)?P.ans.join(' · '):P.ans;
+      inner=`<p class="cookie">Time’s up!</p><p>${P.ans!=null?`Your answer: <b>${esc(shown)}</b>`:'No answer locked in.'}</p><p class="muted">Waiting for the host to reveal…</p>`;
     }else if(cons){
       inner=!P.order.length?'<p class="muted">Waiting for the choices…</p>':`<p class="muted">Drag to put them in order, top = most. ${P.ans?'<b>Locked in.</b> You can still change it.':''}</p>
         <ol class="rank">${P.order.map((x,k)=>`<li tabindex="0" aria-label="${k+1}. ${esc(x)}. Use the up and down arrow keys to move."><span>${k+1}. ${esc(x)}</span><i aria-hidden="true"></i></li>`).join('')}</ol>
@@ -319,7 +373,7 @@ function renderPlayer(){
       const shown=Array.isArray(P.ans)?P.ans.join(' · '):P.ans;
       inner=`<form id="fAns">${fields}<div class="row" style="margin-top:12px"><button class="go big">${P.ans!=null?'Change answer':'Lock in'}</button>${P.ans!=null?`<span>Locked in: <b>${esc(shown)}</b></span>`:''}</div></form>`;
     }
-    body=`<section class="card pop"><div class="qnum">Question ${(s.i|0)+1} of ${s.n|0}${cons?'<span class="tag">Consensus</span>':''}</div><h2 class="qtext" style="font-size:clamp(24px,6vw,40px)">${esc(q.text)}</h2>${inner}</section>`;
+    body=`<section class="card pop"><div class="qnum">Question ${(s.i|0)+1} of ${s.n|0}${cons?'<span class="tag">Consensus</span>':''}</div>${!rv&&!over&&s.deadline?'<div class="clock small" id="clock"></div>':''}<h2 class="qtext" style="font-size:clamp(24px,6vw,40px)">${esc(q.text)}</h2>${inner}</section>`;
   }
   app.innerHTML=head+body;
   $('#bRename').onclick=()=>{P.lastName=P.name;P.name='';P.state=null;try{localStorage.removeItem('fam-trivia-name')}catch(e){}T.leave();renderPlayer()};
@@ -327,11 +381,11 @@ function renderPlayer(){
   if(f){
     f.querySelectorAll('[data-k]').forEach(i=>i.oninput=()=>P.draft[i.dataset.k]=i.value);
     f.onsubmit=e=>{e.preventDefault();const v=[...f.querySelectorAll('[data-k]')].map(i=>i.value.trim().slice(0,100));
-      if(v.some(Boolean)){P.ans=v.length>1?v:v[0];sendPres();renderPlayer()}};
+      if(v.some(Boolean)){P.ans=v.length>1?v:v[0];P.t=now();sendPres();renderPlayer()}};
   }
-  app.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{P.ans=String(P.state.q.choices[+b.dataset.pick]);sendPres();renderPlayer()});
+  app.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{P.ans=String(P.state.q.choices[+b.dataset.pick]);P.t=now();sendPres();renderPlayer()});
   bindRank(app);
-  const lk=$('#bLock');if(lk)lk.onclick=()=>{P.ans=[...P.order];sendPres();renderPlayer()};
+  const lk=$('#bLock');if(lk)lk.onclick=()=>{P.ans=[...P.order];P.t=now();sendPres();renderPlayer()};
 }
 
 // ---------- boot ----------
@@ -345,6 +399,20 @@ function start(){
   if(role==='host'){hostConnect();if(H.phase==='setup')loadSheet();else renderHost()}
   else{if(role==='player'&&P.name&&P.code)playerJoin();render()}
   setInterval(setStatus,3000);
+  let wasOver=false;
+  setInterval(()=>{
+    const dl=role==='host'?(H.phase==='question'?H.deadline:0):(P.state?.phase==='question'?P.state.deadline:0);
+    const el=$('#clock');
+    if(!dl){wasOver=false;return}
+    const left=timeLeft(dl),sec=Math.ceil(left/1000);
+    if(el){el.textContent=left?`${sec}s`:'0s';el.classList.toggle('low',sec<=10)}
+    const over=!left;
+    if(over&&!wasOver){
+      if(role==='player'&&P.ans==null&&P.state.q?.type!=='consensus'&&!(P.state.q?.choices||[]).length){const n=Array.isArray(P.state.q?.parts)?P.state.q.parts.length:1,v=Array.from({length:n},(_,k)=>String(P.draft[k]||'').trim().slice(0,100));if(v.some(Boolean)){P.ans=v.length>1?v:v[0];P.t=dl;sendPres()}}
+      if(role==='host')renderHost();else if(!drag)renderPlayer();
+    }
+    wasOver=over;
+  },250);
 }
 start();
 }

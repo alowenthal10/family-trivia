@@ -21,10 +21,12 @@ Columns (matched by header name):
 | Acceptable Answer(s) | Comma-separated; any one counts as right. For multi-part questions, one answer per part, in order |
 | Choices | Consensus: items to rank (blank = player names). Normal question: `Label: a, b, c` makes one answer box per part; a plain list makes it multiple choice |
 
-## Scoring
+## Timer and scoring
 
-- Normal question: 1 point per right answer (per part on multi-part questions). The host can tap to change a score.
-- Consensus: everyone gets 1 point if all rankings match exactly.
+- The host sets **Seconds per question** in Setup (default 60; 0 turns the timer off). Answers lock when time runs out; anything typed but not locked in is submitted at the buzzer. The host can add 15 seconds mid-question.
+- Normal question: a right answer is worth 100 points plus a speed bonus of up to 50 (full bonus at the start, none at the buzzer). Multi-part questions give a share of that per right part. The host can tap to change who's right.
+- Written answers don't need to be exact: small typos and sound-alike spellings count (for example "joogel" for "Jujel"). Numbers must match exactly. The host screen marks these with ≈.
+- Consensus: everyone gets 100 points if all rankings match exactly.
 
 ## Live connection (Firebase)
 
