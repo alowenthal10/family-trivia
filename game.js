@@ -220,7 +220,13 @@ function sheetLine(){
   if(s.state==='err')return `<p class="note">${esc(s.why)} Using the last copy I have. You can reload, or paste rows below.</p>`;
   return '';
 }
+let lastHostKey='';
 function renderHost(){
+  const key=[H.phase,H.rid].join('|'),same=key===lastHostKey;lastHostKey=key;
+  drawHost();
+  if(same)document.querySelectorAll('#app .pop').forEach(e=>e.classList.remove('pop'));
+}
+function drawHost(){
   if(role!=='host')return;
   setStatus();
   const app=$('#app');
@@ -308,10 +314,12 @@ function renderLive(){
 }
 
 // ---------- player ----------
-let drag=null;
+let drag=null,lastPlayerKey='';
+const rankItems=()=>P.order.map((x,k)=>`<li tabindex="0" aria-label="${k+1}. ${esc(x)}. Use the up and down arrow keys to move."><span>${k+1}. ${esc(x)}</span><i aria-hidden="true"></i></li>`).join('');
 function bindRank(app){
   const lis=[...app.querySelectorAll('.rank li')];
-  const move=(from,to)=>{const [x]=P.order.splice(from,1);P.order.splice(to,0,x);renderPlayer();app.querySelectorAll('.rank li')[to]?.focus()};
+  // Reorder only the list in place, so the rest of the question doesn't redraw or flash.
+  const move=(from,to)=>{const [x]=P.order.splice(from,1);P.order.splice(to,0,x);const ol=app.querySelector('.rank');ol.innerHTML=rankItems();bindRank(app);ol.children[to]?.focus({preventScroll:true})};
   lis.forEach((li,k)=>{
     li.addEventListener('pointerdown',e=>{if(e.button>0||drag)return;e.preventDefault();li.setPointerCapture?.(e.pointerId);
       const rects=lis.map(x=>x.getBoundingClientRect());
@@ -363,7 +371,7 @@ function renderPlayer(){
       inner=`<p class="cookie">Time’s up!</p><p>${P.ans!=null?`Your answer: <b>${esc(shown)}</b>`:'No answer locked in.'}</p><p class="muted">Waiting for the host to reveal…</p>`;
     }else if(cons){
       inner=!P.order.length?'<p class="muted">Waiting for the choices…</p>':`<p class="muted">Drag to put them in order, top = most. ${P.ans?'<b>Locked in.</b> You can still change it.':''}</p>
-        <ol class="rank">${P.order.map((x,k)=>`<li tabindex="0" aria-label="${k+1}. ${esc(x)}. Use the up and down arrow keys to move."><span>${k+1}. ${esc(x)}</span><i aria-hidden="true"></i></li>`).join('')}</ol>
+        <ol class="rank">${rankItems()}</ol>
         <button class="go big" id="bLock">${P.ans?'Update my ranking':'Lock in my ranking'}</button>`;
     }else if(ch.length){
       inner=`<div class="grid" style="margin-top:8px">${ch.map((c,k)=>`<button class="${P.ans===c?'go':''} big" data-pick="${k}">${esc(c)}${P.ans===c?' ✓':''}</button>`).join('')}</div>${P.ans!=null?'<p class="muted">Locked in. Tap another to change.</p>':''}`;
@@ -375,7 +383,8 @@ function renderPlayer(){
     }
     body=`<section class="card pop"><div class="qnum">Question ${(s.i|0)+1} of ${s.n|0}${cons?'<span class="tag">Consensus</span>':''}</div>${!rv&&!over&&s.deadline?'<div class="clock small" id="clock"></div>':''}<h2 class="qtext" style="font-size:clamp(24px,6vw,40px)">${esc(q.text)}</h2>${inner}</section>`;
   }
-  app.innerHTML=head+body;
+  const key=[P.name,s?.phase,s?.rid].join('|');
+  app.innerHTML=head+(key===lastPlayerKey?body.replace(/\bpop\b/g,''):body);lastPlayerKey=key;
   $('#bRename').onclick=()=>{P.lastName=P.name;P.name='';P.state=null;try{localStorage.removeItem('fam-trivia-name')}catch(e){}T.leave();renderPlayer()};
   const f=$('#fAns');
   if(f){
