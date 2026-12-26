@@ -21,6 +21,8 @@ Columns (matched by header name):
 | Acceptable Answer(s) | Comma-separated; any one counts as right. For multi-part questions, one answer per part, in order |
 | Choices | Consensus: items to rank (blank = player names). Normal question: `Label: a, b, c` makes one answer box per part; a plain list makes it multiple choice |
 
+**Put-in-order questions:** list the items in the correct order in Acceptable Answer(s) and leave Choices blank. Set Type to `Rank` (or start the question with Sort/Rank/Order). Phones get the items shuffled and drag them into order; each item in the right spot earns its share of the points.
+
 ## Timer and scoring
 
 - The host sets **Seconds per question** in Setup (default 60; 0 turns the timer off). Answers lock when time runs out; anything typed but not locked in is submitted at the buzzer. The host can add 15 seconds mid-question.
